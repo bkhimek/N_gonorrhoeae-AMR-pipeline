@@ -1,144 +1,78 @@
-# Lessons Learned: N. gonorrhoeae Diagnostic Pipeline
+# Lessons Learned — N. gonorrhoeae AMR Pipeline
 
-## Overview
-
-This document captures the practical challenges, analytical pitfalls, and hard-won insights from building and running the *N. gonorrhoeae* diagnostic target discovery pipeline. It is intended as a reference for running similar pipelines on other bacterial species.
+Issues encountered during the build of the AMR resistance gene detection module, with the fix applied in each case. Full detail (including reproducibility tips for other species) is in `docs/AMR_challenges_and_tips.docx`.
 
 ---
 
-## 1. The Biggest Analytical Mistake: Per-Hit vs. Union Coverage
+## 1. AMRFinderPlus Configuration
 
-**What happened:** The initial exclusivity analysis reported that 16 genes passed, with per-hit query coverage (qcovs) of 51–77%. This looked promising — it seemed like each gene had large regions not covered by any BLAST hit.
+**1.1 Wrong organism name**
+`--organism Neisseria` raises an error. AMRFinderPlus requires the full binomial: `--organism Neisseria_gonorrhoeae`. Run `amrfinder --list_organisms` to confirm valid names.
 
-**Why it was wrong:** qcovs is per-hit. Different organisms hit different parts of the gene. A hit from *N. sicca* might cover positions 200–600; a hit from *N. lactamica* covers positions 400–900. Neither hit alone covers the full gene, but together they cover nearly all of it. Reading per-hit qcovs as "the uncovered flanks" is a fundamental mistake.
+**1.2 Database update path**
+`amrfinder -u --database /custom/path` fails — the update flag only works on the default path. Run `amrfinder -u` without `--database`. Pin the dated subfolder (e.g., `data/2025-07-16.1`) in production for reproducible results.
 
-**The fix:** Merge all BLAST hit intervals per gene (union-of-hits), then find gaps in the merged set. This is the only correct way to identify genuinely uncovered positions.
+**1.3 GFF format incompatibility with Prokka**
+Full AMRFinderPlus mode (`--protein --gff --nucleotide`) fails with "GFF file mismatch: Protein FASTA id not in GFF file" when using Prokka annotation. Prokka uses `ID=/locus_tag=` attributes; AMRFinderPlus expects `protein_id=` (GenBank-style). **Fix:** run protein-only mode (`--protein` only). This still detects resistance genes and point mutations via the POINTP method.
 
-**Lesson:** Always perform interval merging when assessing coverage from multiple overlapping BLAST hits. Per-hit statistics are misleading in exactly this scenario.
-
-```python
-# Correct approach: merge intervals before finding gaps
-intervals = sorted(covered[gene])
-merged = []
-for start, end in intervals:
-    if merged and start <= merged[-1][1]:
-        merged[-1] = (merged[-1][0], max(merged[-1][1], end))
-    else:
-        merged.append([start, end])
-```
+**1.4 Rare resistance class found only with `--organism` flag**
+`rpsE T24P` (spectinomycin resistance, AMINOGLYCOSIDE class) was detected in 1/283 strains (0.4%). Without `--organism Neisseria_gonorrhoeae`, this organism-specific point mutation is not evaluated and the result would have been 7 drug classes instead of 8. Always use the organism flag, and cross-check `drug_class_summary.tsv` against known mechanisms after each run.
 
 ---
 
-## 2. The N. gonorrhoeae / N. meningitidis Problem
+## 2. BLAST Gene Extraction
 
-**The challenge:** *N. gonorrhoeae* and *N. meningitidis* diverged relatively recently and share ~80–85% genome-wide nucleotide identity. This is the fundamental biological obstacle to gonorrhoea-specific diagnostics.
+**2.1 Dots in database names cause silent failures**
+A dot in the BLAST database filename combined with `-quiet 2>/dev/null` caused `blastp` to return no hits silently. **Fix:** replace dots with underscores (`${sid//./_}`). Never use `-quiet` during development.
 
-**What it means in practice:** Most gonococcal genes have meningococcal orthologues with BLAST hits at e-value < 1e-5. After interval merging, 12 of 16 candidate PASS genes had zero uncovered sequence. The species simply does not have many genes that are absent or highly diverged in *N. meningitidis*.
+**2.2 samtools faidx fails silently without an index**
+`samtools faidx $faa "$hit"` produces no output if the `.fai` index is missing. Run `samtools faidx $faa` before any random-access extraction. In Nextflow, include this as part of the process script.
 
-**Lesson for other species:** Before running this pipeline, assess phylogenetic distance to the nearest non-target relative. If that relative is within the same genus, expect few or no unique regions among housekeeping genes. You may need to look at accessory genome elements (pathogenicity islands, unique virulence factors) rather than core genes.
+**2.3 `-max_target_seqs 1` does not guarantee the best hit**
+Use `-max_target_seqs 5` and filter with `awk` on identity/coverage thresholds. `-max_target_seqs 1` is documented to not guarantee the top-scoring alignment is returned.
 
 ---
 
-## 3. Excluding Target Taxids from BLAST: Use `-negative_taxidlist`
+## 3. Nextflow DSL2
 
-**The problem:** BLAST's `-negative_taxids` parameter accepts a comma-separated list, which breaks when you have more than ~100 taxids. *N. gonorrhoeae* has 485 (species node) plus 89+ strain-level child taxids in NCBI Taxonomy.
+**3.1 `$HOME` not resolved in nextflow.config**
+`"$HOME/path"` raises "HOME is not defined" in Nextflow 26.x. Use `System.getenv('HOME') + '/path'` instead.
 
-**The solution:** Use `-negative_taxidlist` with a plain text file (one taxid per line). This works reliably for any number of taxids.
+**3.2 `fromPath` glob for directories needs `type: 'dir'`**
+`Channel.fromPath("prokka_output/*/")` returns an empty channel when targeting directories in Nextflow 26. Add `type: 'dir'`. Use `.view()` to verify channel content during development.
 
-**How to get all child taxids:**
+**3.3 `projectDir` resolves to the script location, not the project root**
+Always run `nextflow run main.nf` from the project root. If processes show `-` (not started) with no error, the first thing to check is whether input paths exist.
+
+**3.4 Collected files cannot be passed as a directory argument**
+Nextflow passes `.collect()` output as a space-separated list. If a downstream script expects a directory path, move files into a subdirectory inside the process script:
 ```bash
-# Using NCBI E-utilities
-efetch -db taxonomy -id 485 -format xml | \
-    xtract -pattern Taxon -element TaxId > gonorrhoeae_all_taxids.txt
+mkdir -p mut_dir
+for f in *_mutations.tsv; do mv "$f" mut_dir/; done
+python3 summarize.py --mutations-dir mut_dir
 ```
 
-**Lesson:** Always use `-negative_taxidlist` (file) rather than `-negative_taxids` (inline) for any species with more than a handful of strain entries in NCBI Taxonomy. Most pathogens with significant research interest will have dozens to hundreds of strain-level taxids.
+**3.5 Side effects in `.map{}` closures cause silent process drops**
+File-writing inside `.map{}` and multi-step `.flatMap/.collect` chains caused processes to silently not run. Move all file-writing into dedicated processes and keep channel operations purely transformational.
+
+**3.6 Duplicate `profiles` block silently drops profiles**
+Two separate `profiles { }` blocks in `nextflow.config` causes the second to overwrite the first — any profiles defined in the first block (e.g., `slurm`, `local`) are silently lost. **Fix:** merge all profiles into a single block. Verify with `nextflow config -profile <name>`. Also check `params.reference_strain` and `params.organism` for typos at the same time (e.g., `FA1909` instead of `FA1090`, `Neisseria` instead of `Neisseria_gonorrhoeae`).
 
 ---
 
-## 4. Pan-genome Size and Core Gene Threshold
+## 4. Python Scripts
 
-**Observation:** With 283 genomes, the *N. gonorrhoeae* pan-genome is large. The core genome (≥95% prevalence) contains far fewer genes than the full pan-genome. This is by design — you want genes present in essentially all strains.
+**4.1 Long heredocs fail in WSL terminal**
+Pasting heredocs longer than ~50 lines into a WSL terminal truncates the file silently. Use `cat >` for the first ~20 lines, then `cat >>` for subsequent chunks. Better: write the file in VS Code on the Windows side and access via `/mnt/c/...`.
 
-**Tradeoff:** A higher threshold (e.g., 99%) gives a smaller, safer target list; a lower threshold (e.g., 90%) gives more candidates but risks missing the target in some strains. For a diagnostic assay, ≥95% is a reasonable starting point, and any selected target should be verified against strain collections before clinical use.
+**4.2 `awk` cannot sum `True`/`False` strings**
+`awk '{sum += $16}'` on a column containing Python `True`/`False` strings produces 0. Use `if($16=="True") count++` or switch to Python's `csv.DictReader`.
 
-**Lesson:** Report the exact threshold used and the number of core genes it yields. Different Panaroo runs with different thresholds can give very different candidate lists.
-
----
-
-## 5. BLAST Database Choice Matters
-
-**Used:** `nt_prok` (prokaryotic sequences only from NCBI nt)
-
-**Why not full `nt`:** The full nt database is enormous (~500 GB+). For exclusivity screening of bacterial targets, nt_prok is sufficient and dramatically faster.
-
-**Caveat:** nt_prok excludes eukaryotic sequences. If the intended clinical application involves specimens that might contain human DNA or fungal sequences, a full nt BLAST (or a separate specificity check against human genome) may be warranted.
-
-**Lesson:** Match the BLAST database to your biological question. For species-level bacterial exclusivity: nt_prok. For clinical specificity including host background: full nt or add a separate human BLAST check.
+**4.3 Reference sequence not found in alignment**
+`parse_mutations.py` raised "ERROR: reference not found" because the reference FASTA header was `>gyrA_FA1090` rather than `>GCF_000006845.1`. Pass `--reference FA1090` (the string actually present in the header). Keep header naming consistent between extraction and mutation-calling steps.
 
 ---
 
-## 6. Panaroo vs. Roary
+## 5. Reference Strain
 
-**Why Panaroo was chosen:** Roary is faster but known to overestimate the core genome (it merges gene families too aggressively). Panaroo uses a graph-based approach that is more conservative and produces fewer spurious core gene calls. For diagnostic work where false positives (thinking a gene is in all strains when it isn't) are costly, Panaroo is the safer choice.
-
-**Lesson:** For clinical/diagnostic pipeline development, err on the side of conservative pan-genome tools. A missed candidate is recoverable; a false positive wastes wet-lab resources.
-
----
-
-## 7. File Paths and Docker Volumes
-
-**Pain point:** The Nextflow pipeline runs tools inside Docker containers. File paths inside the container differ from host paths. This caused silent failures when BLAST databases or genome files were not accessible inside the container.
-
-**Fix:** Explicitly mount all required directories in `nextflow.config`:
-```groovy
-docker {
-    enabled = true
-    runOptions = '-v /home/himek/blast_db:/blast_db -v /home/himek/genomes:/genomes'
-}
-```
-
-**Lesson:** When setting up a Dockerised Nextflow pipeline, list every external directory the pipeline needs and add it as a volume mount. Test with a single genome before scaling.
-
----
-
-## 8. Representative Sequence Selection for Primer Design
-
-**Issue:** The per-gene FASTA files from `pass_fastas/pass/` contain one sequence per input genome (283 sequences per gene). Primer3 needs a single template.
-
-**Approach taken:** Used the first sequence in the FASTA as a representative. This is adequate for an initial screen but not ideal.
-
-**Better approach for production:** Compute a multiple sequence alignment of all 283 sequences for the unique region, identify conserved positions, and design primers only to fully conserved positions. SNPs in the primer binding site can cause allele dropout in PCR.
-
-**Lesson:** For any diagnostic assay, always check primer binding sites against the full strain diversity of your target organism before going to the lab.
-
----
-
-## 9. Interpreting "PASS" from the Pipeline
-
-**What PASS means:** The gene had at least one BLAST hit with qcovs < some threshold (or no hit at all to non-gonococci), suggesting some part of it may be unique.
-
-**What PASS does NOT mean:** The gene has a unique region large enough for PCR. As shown here, 14 of 16 PASS genes had zero usable unique sequence after interval merging.
-
-**Lesson:** The pipeline's PASS/FAIL is a first-pass filter. The real analysis is the interval-merging step. Don't skip it.
-
----
-
-## 10. Challenging Target = Good Portfolio Piece
-
-**Reframe:** The fact that only 2 genes (polA, norR) emerged as viable targets out of 283 core genes is not a failure — it is the scientifically correct answer to a genuinely hard problem. It reflects the real biological constraint that gonococci and meningococci are nearly identical genomically.
-
-**Portfolio value:** A case study that shows you identified a subtle analytical error (per-hit vs. union coverage), corrected it, and arrived at a well-justified, conservative conclusion is more impressive than one where everything works cleanly from the start.
-
----
-
-## Summary Checklist for Running This Pipeline on a New Species
-
-- [ ] Confirm phylogenetic distance to nearest non-target relative
-- [ ] Retrieve all strain-level taxids for the target species
-- [ ] Use `-negative_taxidlist` (not `-negative_taxids`) in BLAST config
-- [ ] Run Panaroo at ≥95% core threshold
-- [ ] After pipeline: run interval-merging analysis (not per-hit qcovs)
-- [ ] Filter for unique regions ≥150 bp
-- [ ] Use multi-sequence alignment for primer binding site conservancy check
-- [ ] Validate top candidates with NCBI Primer-BLAST before wet lab
+The standard reference for *N. gonorrhoeae* is **FA1090** (`GCF_000006845.1`, `NC_002946.2`). All parameter files, FASTA headers, and documentation should use `FA1090` — not `FA-1909`, `FA1909`, or any other variant.
