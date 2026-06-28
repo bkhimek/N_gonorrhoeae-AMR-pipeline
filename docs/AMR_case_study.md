@@ -2,7 +2,7 @@
 
 **A Dual-Approach AMR Module for 283 *Neisseria gonorrhoeae* Genomes**
 
-> Pipeline repository: [bkhimek/N_gonorrhoeae-diagnostic-pipeline](https://github.com/bkhimek/N_gonorrhoeae-diagnostic-pipeline)
+> Pipeline repository: [bkhimek/N_gonorrhoeae-AMR-pipeline](https://github.com/bkhimek/N_gonorrhoeae-AMR-pipeline)
 > June 2026
 
 ---
@@ -11,14 +11,16 @@
 
 Gonorrhoea, caused by *Neisseria gonorrhoeae*, is a major public health concern because *N. gonorrhoeae* has acquired resistance to nearly every antibiotic class used for treatment, making genomic surveillance a public health priority.
 
-The module processed 283 assembled genomes through two complementary approaches: AMRFinderPlus for gene-level detection of acquired resistance determinants, and a custom alignment-based pipeline for clinical point mutations in five key genes (*penA*, *gyrA*, *parC*, *mtrR*, *porB*) anchored to the FA-1909 reference strain.
+The module processed 283 assembled genomes through two complementary approaches: AMRFinderPlus for gene-level detection of acquired resistance determinants, and a custom alignment-based pipeline for clinical point mutations in five key genes (*penA*, *gyrA*, *parC*, *mtrR*, *porB*) anchored to the FA1090 reference strain.
 
 | Parameter | Value |
 |---|---|
 | Genomes analysed | 283 *N. gonorrhoeae* assemblies |
-| Reference strain | FA-1909 (GCF_000006845.1) |
+| Reference strain | FA1090 (GCF_000006845.1) |
 | Pipeline framework | Nextflow DSL2, version 26.04.3 |
 | Gene-level tool | AMRFinderPlus 4.0.23, database 2025-07-16.1 |
+| Resistance elements detected | 54 |
+| Drug classes represented | 8 |
 | Predicted cipro resistance | 170/283 strains (60%) |
 | Predicted reduced ceph susceptibility | 143/283 strains (51%) |
 
@@ -36,13 +38,14 @@ The module processed 283 assembled genomes through two complementary approaches:
 |---|---|---|
 | *gyrA* | Fluoroquinolone | QRDR mutations (S91, D95) in DNA gyrase subunit A |
 | *parC* | Fluoroquinolone | QRDR mutations (D86, S87, E91) in topoisomerase IV |
-| *penA* | Beta-lactam | Mosaic PBP2 (>=5 aa substitutions vs FA-1909) |
+| *penA* | Beta-lactam | Mosaic PBP2 (≥5 aa substitutions vs FA1090) |
 | *mtrR* | Multiple | A39T derepresses MtrCDE efflux pump |
 | *porB* | Beta-lactam | G120/A121 reduce outer membrane permeability |
+| *rpsE* | Aminoglycoside | T24P mutation in 30S ribosomal protein S5 (spectinomycin) |
 
 ### 1.3 Reference strain rationale
 
-FA-1909 (GCF_000006845.1) is the canonical, fully closed *N. gonorrhoeae* reference genome used in the majority of published AMR studies. Using FA-1909 numbering ensures positions reported here correspond directly to positions cited in clinical literature.
+FA1090 (GCF_000006845.1) is the canonical, fully closed *N. gonorrhoeae* reference genome used in the majority of published AMR studies. Using FA1090 numbering ensures positions reported here correspond directly to positions cited in clinical literature.
 
 ---
 
@@ -54,10 +57,10 @@ FA-1909 (GCF_000006845.1) is the canonical, fully closed *N. gonorrhoeae* refere
 - `AMRFINDERPLUS`: each strain's protein FASTA passed to `amrfinder` in protein-only mode with `--organism Neisseria_gonorrhoeae`
 
 **Track 2 - Point mutation calling (custom alignment pipeline)**
-- `EXTRACT_TARGETS`: BLAST searches each proteome against FA-1909 reference gene sequences; hits passing 80% identity / 80% query coverage extracted with `samtools faidx`
+- `EXTRACT_TARGETS`: BLAST searches each proteome against FA1090 reference gene sequences; hits passing 80% identity / 80% query coverage extracted with `samtools faidx`
 - `COLLECT_GENES`: sequences from all 283 strains pooled per gene
 - `ALIGN_TARGETS`: MAFFT multiple sequence alignment per gene
-- `CALL_MUTATIONS`: `parse_mutations.py` compares aligned sequences to FA-1909 at all catalogued resistance positions; QRDR window scanned for novel variants
+- `CALL_MUTATIONS`: `parse_mutations.py` compares aligned sequences to FA1090 at all catalogued resistance positions; QRDR window scanned for novel variants
 - `RESISTANCE_PROFILE`: `summarize_amr.py` merges outputs into `resistance_profiles.tsv` and `amr_summary.html`
 
 ### 2.2 Key design decisions
@@ -66,7 +69,7 @@ FA-1909 (GCF_000006845.1) is the canonical, fully closed *N. gonorrhoeae* refere
 Prokka GFF3 uses `ID=`/`locus_tag=` attributes; AMRFinderPlus expects `protein_id=` (GenBank convention). These formats are incompatible. Protein-only mode provides equivalent gene-level detection without the format dependency.
 
 **Custom alignment over AMRFinderPlus mutation rules**
-AMRFinderPlus `--organism Neisseria_gonorrhoeae` curates point mutation rules primarily for *N. meningitidis*. Alignment to FA-1909 with literature-validated mutation catalogues provides more reliable results for gonorrhoea-specific QRDR positions. The two-track approach is complementary: AMRFinderPlus captures acquired genes (blaTEM-1, tet(M)) invisible to the alignment pipeline.
+AMRFinderPlus `--organism Neisseria_gonorrhoeae` curates point mutation rules primarily for *N. meningitidis*. Alignment to FA1090 with literature-validated mutation catalogues provides more reliable results for gonorrhoea-specific QRDR positions. The two-track approach is complementary: AMRFinderPlus captures acquired genes (blaTEM-1, tet(M)) invisible to the alignment pipeline.
 
 ### 2.3 Software versions
 
@@ -76,8 +79,8 @@ AMRFinderPlus `--organism Neisseria_gonorrhoeae` curates point mutation rules pr
 | AMRFinderPlus | 4.0.23 | Gene-level AMR detection |
 | AMRFinder database | 2025-07-16.1 | NCBI curated AMR gene database |
 | BLAST+ | system | Gene extraction via protein search |
-| MAFFT | >=7.0 | Multiple sequence protein alignment |
-| Python | >=3.9 | Mutation calling and reporting |
+| MAFFT | ≥7.0 | Multiple sequence protein alignment |
+| Python | ≥3.9 | Mutation calling and reporting |
 
 ---
 
@@ -102,7 +105,7 @@ AMRFinderPlus `--organism Neisseria_gonorrhoeae` curates point mutation rules pr
 
 ### 3.3 AMRFinderPlus gene-level findings
 
-AMRFinderPlus detected resistance-associated markers spanning six antibiotic classes, including determinants invisible to the alignment pipeline.
+AMRFinderPlus detected 54 resistance elements spanning eight drug classes, including determinants invisible to the alignment pipeline.
 
 | Element | Class | Mechanism | N | % |
 |---|---|---|---|---|
@@ -130,6 +133,7 @@ AMRFinderPlus detected resistance-associated markers spanning six antibiotic cla
 | tet(M) | Tetracycline | Plasmid ribosomal protection (TRNG) | 48 | 17% |
 | folP_R228S | Sulfonamide | DHPS active-site mutation | 201 | 71% |
 | rpoB_H553N | Rifampicin | RNA polymerase beta subunit | 86 | 30% |
+| rpsE_T24P | Aminoglycoside | 30S ribosomal protein S5 mutation (spectinomycin) | 1 | 0.4% |
 
 **Key observations:**
 
@@ -138,13 +142,14 @@ AMRFinderPlus detected resistance-associated markers spanning six antibiotic cla
 - **ponA_L421P (57%):** PBP1 mutation acts synergistically with mosaic *penA*; cephalosporin resistance is polygenic in *N. gonorrhoeae*.
 - **rpoB_H553N (30%):** rifampicin resistance common despite no clinical use, likely reflecting co-selection or clonal expansion.
 - **blaTEM-135 (6%):** extended-spectrum BL variant warranting ongoing surveillance.
+- **rpsE_T24P (0.4%):** a single strain carries this 30S ribosomal protein S5 mutation conferring spectinomycin resistance. Although spectinomycin is no longer in routine clinical use, it remains a WHO-recommended option for cephalosporin-resistant gonorrhoea; this finding adds the aminoglycoside class to the eight drug classes represented in this cohort and warrants monitoring.
 - **Dual-method value:** tet(M), blaTEM-1, rpsJ, folP, rpoB entirely invisible to alignment pipeline — demonstrating why the two-track design is complementary rather than redundant.
 
 ---
 
 ## 3.6 Core-genome phylogenetic analysis
 
-Core-genome phylogenetics was performed using Parsnp v2.1.5, with FA1090 (GCF_000006845.1) as the reference. All 284 assemblies (283 clinical strains + reference) were included. Parsnp identified the shared core genome and generated a maximum-likelihood SNP tree; branch lengths represent SNP distance from the root. An interactive visualisation with AMR burden overlay is available in the dashboard Phylogeny tab.
+Core-genome phylogenetics was performed using Parsnp v2.1.5, with FA1090 (GCF_000006845.1) as the reference. All 284 assemblies (283 clinical strains + reference) were included. Parsnp identified the shared core genome and generated a maximum-likelihood SNP tree via FastTree; branch lengths represent SNP distance from the root. An interactive visualisation with AMR burden overlay is available in the dashboard Phylogeny tab.
 
 ### 3.6.1 Phylogenetic structure
 
@@ -162,7 +167,7 @@ AMR burden — the count of unique resistance elements per strain as detected by
 | Mean AMR burden | 10.6 elements |
 | Median AMR burden | 12 elements |
 
-High AMR burden is not uniformly distributed across the tree. At least one clade is enriched for high-burden strains (≥ 15 resistance elements), consistent with clonal spread of a multidrug-resistant lineage. However, elevated AMR burden is also observed across multiple clades, indicating that some resistance determinants — particularly *gyrA* QRDR mutations (60% prevalence) and *rpsJ_V57M* (75% prevalence) — have been acquired convergently in independent lineages.
+High AMR burden is not uniformly distributed across the tree. At least one clade is enriched for high-burden strains (≥15 resistance elements), consistent with clonal spread of a multidrug-resistant lineage. However, elevated AMR burden is also observed across multiple clades, indicating that some resistance determinants — particularly *gyrA* QRDR mutations (60% prevalence) and *rpsJ_V57M* (75% prevalence) — have been acquired convergently in independent lineages.
 
 ### 3.6.3 Clonality versus convergence
 
@@ -208,6 +213,7 @@ The *porB* upstream region is highly conserved: 276/283 strains (97.5%) show no 
 - **Integration:** Combining *mtrR* promoter status with *mtrR_A39T* coding mutation data (27% prevalence in this cohort) would provide a more complete picture of MtrCDE efflux regulation across the 283 strains.
 
 ---
+
 ## 4. Technical Challenges and Solutions
 
 | Challenge | Root cause | Resolution |
@@ -228,25 +234,28 @@ See [AMR_challenges_and_tips.md](AMR_challenges_and_tips.md) for the full troubl
 ### Skills demonstrated
 
 - **Nextflow DSL2:** modules, subworkflows, channel operations, resume capability across 283 samples
-- **Tool integration:** AMRFinderPlus, BLAST+, MAFFT, samtools with format-specific configuration
-- **Python scripting:** custom mutation caller and reporting script
+- **Tool integration:** AMRFinderPlus, BLAST+, MAFFT, samtools, Parsnp with format-specific configuration
+- **Python scripting:** custom mutation caller, promoter variant detector, and reporting scripts
+- **Dash dashboard:** interactive five-tab visualisation linking AMR profiles to phylogenetic context
 - **Problem diagnosis:** systematic debugging of five Nextflow-specific and three tool-specific issues
 - **Biological interpretation:** results contextualised against published surveillance literature
 
 ### Potential extensions
 
-- WHO reference strain panel (WHO F-Q) as validation controls
-- Promoter-region variants via nucleotide alignment track
-- Core-genome SNP phylogeny to map resistance onto strain clades
-- Interactive dashboard (Shiny/Dash) for exploratory analysis
-- Docker/Singularity containerisation for HPC/cloud deployment
+- WHO reference strain panel (WHO F–Q) as validation controls
+- Short-read mapping to resolve promoter-region assembly ambiguities
+- Longitudinal analysis: tracking resistance accumulation across collection dates
+- Integration with clinical metadata (treatment outcome, patient demographics)
 
 ---
 
 ## References
 
-1. Feldgarden M et al. (2021) AMRFinderPlus. *Scientific Reports* 11:12115
-2. Katoh K, Standley DM (2013) MAFFT. *Mol Biol Evol* 30:772-780
-3. Seemann T (2014) Prokka. *Bioinformatics* 30:2068-2069
-4. Unemo M, Shafer WM (2014) Antimicrobial resistance in *Neisseria gonorrhoeae*. *Clin Microbiol Rev* 27:587-613
-5. NCBI Reference: GCF_000006845.1 - *Neisseria gonorrhoeae* FA 1909, complete genome
+1. Feldgarden M et al. (2021) AMRFinderPlus. *Scientific Reports* 11:16088
+2. Katoh K, Standley DM (2013) MAFFT. *Mol Biol Evol* 30:772–780
+3. Seemann T (2014) Prokka. *Bioinformatics* 30:2068–2069
+4. Treangen TJ et al. (2014) Parsnp. *Genome Biology* 15:524
+5. Price MN et al. (2010) FastTree 2. *PLOS ONE* 5:e9490
+6. Unemo M, Shafer WM (2014) Antimicrobial resistance in *Neisseria gonorrhoeae*. *Clin Microbiol Rev* 27:587–613
+7. Hagman KE, Shafer WM (1995) Transcriptional control of the *mtr* efflux system. *J Bacteriol* 177:4162–4165
+8. NCBI Reference: GCF_000006845.1 — *Neisseria gonorrhoeae* FA1090, complete genome
