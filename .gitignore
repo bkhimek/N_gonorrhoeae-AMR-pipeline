@@ -1,0 +1,12 @@
+work/
+results/
+.nextflow/
+.nextflow.log*
+*.fna
+*.fasta
+*.fa
+*.fastq
+*.gz
+__pycache__/
+*.pyc
+.DS_Store
