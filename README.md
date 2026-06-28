@@ -84,7 +84,7 @@ Profile Aggregation            │
 
 ```bash
 # Clone repository
-git clone https://github.com/bkhimek/N_gonorrhoeae-diagnostic-pipeline.git
+git clone https://github.com/bkhimek/N_gonorrhoeae-diagnostic-pipelineN_gonorrhoeae-diagnostic-pipeline.git
 cd N_gonorrhoeae-diagnostic-pipeline
 
 # Run AMR + phylogeny pipeline
@@ -278,5 +278,5 @@ If you use this pipeline, please cite:
 
 ## Related
 
-- [Diagnostic Target Validation Pipeline](https://github.com/bkhimek/) — species-specific PCR target discovery (Panaroo · BLAST · Primer3), applied to *N. gonorrhoeae* and *S. pyogenes*
+- [Diagnostic Target Validation Pipeline](https://github.com/bkhimek/N_gonorrhoeae-diagnostic-pipeline) — species-specific PCR target discovery (Panaroo · BLAST · Primer3), applied to *N. gonorrhoeae* and *S. pyogenes*
 - [Case Study](docs/case_study_neisseria_gonorrhoeae.md) — full biological interpretation of AMR findings
