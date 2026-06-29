@@ -471,8 +471,10 @@ def make_layout(gene_prev, class_prev, pa, n_strains, all_classes, has_tree, has
 def main():
     args = parse_args()
     print(f"Loading AMRFinder results from {args.data!r} ...")
+    n_strains = len(glob.glob(os.path.join(args.data, "*.tsv")))
     df = load_results(args.data)
-    n_strains = df["Strain"].nunique()
+    if n_strains == 0:
+        n_strains = df["Strain"].nunique()  # fallback
     print(f"  {len(df):,} hits across {n_strains} strains.")
 
     gene_prev, class_prev, pa, burden = build_tables(df, n_strains)
