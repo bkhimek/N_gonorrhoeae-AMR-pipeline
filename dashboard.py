@@ -238,7 +238,7 @@ def build_tree_traces(tree_file, burden):
     n = len(tips)
     fig = go.Figure([line_trace, tip_trace])
     fig.update_layout(
-        title=f"Core-genome phylogeny annotated with AMR burden ({n} strains)",
+        title=f"Core-genome phylogeny annotated with AMR burden ({n} strains: {n-1} clinical + FA1090 reference)",
         xaxis_title="SNP distance from root",
         yaxis=dict(visible=False),
         plot_bgcolor="white", paper_bgcolor="white",
